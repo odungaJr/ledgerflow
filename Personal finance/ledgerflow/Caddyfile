@@ -1,8 +1,30 @@
-{
-	auto_https off
-}
+# Single public entry point. The site address comes from LEDGERFLOW_SITE_ADDRESS
+# in .env. A real domain (e.g. ledger.example.com, DNS pointing here, ports 80
+# and 443 open) gets a public certificate automatically; "localhost" gets one
+# from Caddy's own local CA. Port 80 only redirects to HTTPS.
+#
+# X-Forwarded-For: Caddy (2.5+) replaces any client-supplied value with the
+# real client IP unless trusted_proxies is set, which the backend's rate
+# limiter relies on. Keep the image pinned (docker-compose.yml) and don't add
+# trusted_proxies without revisiting backend/app/core/rate_limit.py.
 
-:80 {
+{$LEDGERFLOW_SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	# Statement uploads: the backend caps at MAX_UPLOAD_MB (10 MB default);
+	# this stops oversized bodies before they reach it.
+	request_body {
+		max_size 12MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
 	handle_path /api/* {
 		reverse_proxy backend:8000
 	}

@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, reset_failed_logins
 from app.core.database import Base, get_db
 from app.core.rate_limit import reset_rate_limits
 from app.models.models import Category, User
@@ -28,7 +28,15 @@ def _clear_rate_limits():
     the whole test process (not per-request), so without this every test
     would inherit whatever count the previous test left behind."""
     reset_rate_limits()
+    reset_failed_logins()
     yield
+
+
+@pytest.fixture()
+def open_registration(monkeypatch):
+    """Sign-up is closed after the first account by default; tests that need
+    several self-registered users opt back into the old open behaviour."""
+    monkeypatch.setenv("REGISTRATION_MODE", "open")
 
 
 @pytest.fixture()
@@ -142,6 +150,8 @@ def unauthenticated_client(db_session):
 
     app.dependency_overrides[get_db] = _override_get_db
     try:
-        yield TestClient(app)
+        # https base URL: the session cookie is Secure, and like a browser,
+        # the client only sends it back over HTTPS.
+        yield TestClient(app, base_url="https://testserver")
     finally:
         app.dependency_overrides.clear()

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Budget, Category, BudgetPeriod, User
 from app.services.budget_engine import get_budget_status
 
@@ -72,7 +73,7 @@ def list_budgets(user: User = Depends(get_current_user), db: Session = Depends(g
 def update_budget(
     budget_id: str, body: BudgetPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
-    budget = db.query(Budget).filter(Budget.id == uuid.UUID(budget_id), Budget.user_id == user.id).first()
+    budget = db.query(Budget).filter(Budget.id == parse_id(budget_id), Budget.user_id == user.id).first()
     if not budget:
         raise HTTPException(status_code=404, detail="Budget not found")
 
@@ -87,7 +88,7 @@ def update_budget(
 
 @router.delete("/{budget_id}", summary="Delete a budget")
 def delete_budget(budget_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    budget = db.query(Budget).filter(Budget.id == uuid.UUID(budget_id), Budget.user_id == user.id).first()
+    budget = db.query(Budget).filter(Budget.id == parse_id(budget_id), Budget.user_id == user.id).first()
     if not budget:
         raise HTTPException(status_code=404, detail="Budget not found")
     db.delete(budget)

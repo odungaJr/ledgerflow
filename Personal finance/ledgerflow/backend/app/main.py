@@ -4,32 +4,21 @@ LedgerFlow — FastAPI application entry point
 Mounts all routers and applies CORS for local frontend development.
 
 Run with:
+  alembic upgrade head        # schema comes from migrations only
   uvicorn app.main:app --reload --port 8000
 """
 import os
-from contextlib import asynccontextmanager
-
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth import get_current_user
-from app.core.database import engine, Base
 from app.routers import accounts, auth, categories, transactions, budgets, dashboard, income, assets, liabilities, reports
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Create tables on startup if they don't exist (dev convenience)
-    # In production, rely on Alembic migrations instead
-    Base.metadata.create_all(bind=engine)
-    yield
 
 
 app = FastAPI(
     title="LedgerFlow API",
     version="1.0.0",
     description="Personal finance engine with AI-powered categorisation and insights",
-    lifespan=lifespan,
 )
 
 # Allow the Next.js frontend to call the API — comma-separated origins,

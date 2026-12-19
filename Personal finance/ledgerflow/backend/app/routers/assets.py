@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Asset, AssetType, AssetValue, User
 from app.services.asset_engine import get_assets_summary
 
@@ -74,7 +75,7 @@ def _serialise(asset: Asset) -> dict:
 
 
 def _get_owned_asset(asset_id: str, user_id: uuid.UUID, db: Session) -> Asset:
-    asset = db.query(Asset).filter(Asset.id == uuid.UUID(asset_id), Asset.user_id == user_id).first()
+    asset = db.query(Asset).filter(Asset.id == parse_id(asset_id), Asset.user_id == user_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     return asset

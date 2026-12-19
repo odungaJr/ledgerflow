@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Budget, Category, Transaction, User
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
@@ -85,7 +86,7 @@ def patch_category(
     category_id: str, body: CategoryPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
     category = db.query(Category).filter(
-        Category.id == uuid.UUID(category_id), Category.user_id == user.id,
+        Category.id == parse_id(category_id), Category.user_id == user.id,
     ).first()
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
@@ -111,7 +112,7 @@ def patch_category(
 @router.delete("/{category_id}", summary="Remove a custom category")
 def delete_category(category_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     category = db.query(Category).filter(
-        Category.id == uuid.UUID(category_id), Category.user_id == user.id,
+        Category.id == parse_id(category_id), Category.user_id == user.id,
     ).first()
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")

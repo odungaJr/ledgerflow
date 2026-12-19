@@ -50,6 +50,14 @@ def upgrade() -> None:
             WHERE user_id IS NULL
         """)
 
+    # 2b. On a brand-new database there is no user yet, so the backfill
+    # leaves rows unowned — only the global default categories seeded by
+    # 001/005 (each new account gets its own set at sign-up). Drop them, or
+    # the NOT NULL below fails and a fresh install can't start. Where a user
+    # exists nothing is NULL here, so this changes nothing.
+    for table in reversed(_TABLES):
+        op.execute(f"DELETE FROM {table} WHERE user_id IS NULL")
+
     # 3. Now safe to enforce NOT NULL + FK + index on every table.
     for table in _TABLES:
         op.alter_column(table, "user_id", nullable=False)

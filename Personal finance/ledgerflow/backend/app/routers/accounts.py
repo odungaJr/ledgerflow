@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Account, User
 from app.services.account_engine import compute_balance
 
@@ -89,7 +90,7 @@ def list_accounts(
 
 @router.get("/{account_id}", summary="Get a single account")
 def get_account(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    account = db.query(Account).filter(Account.id == uuid.UUID(account_id), Account.user_id == user.id).first()
+    account = db.query(Account).filter(Account.id == parse_id(account_id), Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     return _serialise(account)
@@ -99,7 +100,7 @@ def get_account(account_id: str, user: User = Depends(get_current_user), db: Ses
 def update_account(
     account_id: str, body: AccountPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
-    account = db.query(Account).filter(Account.id == uuid.UUID(account_id), Account.user_id == user.id).first()
+    account = db.query(Account).filter(Account.id == parse_id(account_id), Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
 
@@ -123,7 +124,7 @@ def update_account(
 
 @router.delete("/{account_id}", summary="Delete an account (cascades to its transactions)")
 def delete_account(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    account = db.query(Account).filter(Account.id == uuid.UUID(account_id), Account.user_id == user.id).first()
+    account = db.query(Account).filter(Account.id == parse_id(account_id), Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     db.delete(account)

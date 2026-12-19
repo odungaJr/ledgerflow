@@ -54,12 +54,15 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
 
-export const getAuthStatus = () => request<{ initialized: boolean }>("/auth/status");
+export type RegistrationPolicy = "open" | "invite" | "closed";
 
-export const register = (username: string, password: string) =>
+export const getAuthStatus = () =>
+  request<{ initialized: boolean; registration: RegistrationPolicy }>("/auth/status");
+
+export const register = (username: string, password: string, inviteCode?: string) =>
   request<{ username: string }>("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, invite_code: inviteCode || undefined }),
   });
 
 export const login = (username: string, password: string) =>

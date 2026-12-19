@@ -1,6 +1,6 @@
 # LedgerFlow — Status
 
-**Last updated:** 2026-08-27 (Income page: at-a-glance monthly status)
+**Last updated:** 2026-12-19 (security pass and README screenshots)
 
 For the full "why" behind any of these — architecture decisions, tradeoffs,
 things fixed and why they broke — that detail lives in `RECAP.md` (kept
@@ -16,10 +16,22 @@ passing. Actively developed.
 
 ## Known blockers
 
-- No public hosting yet — local only, no domain/HTTPS
+- No public hosting yet. HTTPS is now built in (Caddy issues the certificate once a domain is set), so going online is a domain + DNS step
 
 ## Changelog
 
+- Security pass from the December code review: HTTPS through Caddy (local
+  CA on localhost, public certificate once a domain is set) with HSTS and
+  security headers; Secure session cookie by default; sign-up closes after
+  the first account (or invite code / open, via `REGISTRATION_MODE`); login
+  lockout now per username + IP with one generic error; passwords 8 to 72
+  bytes; password change signs out other devices; malformed IDs return 404;
+  upload caps (10 MB, 50 PDF pages) and imports moved off the event loop;
+  schema from Alembic only (plus a fix so a brand-new database migrates
+  cleanly); database password moved to `.env`; dependencies upgraded
+  (FastAPI/Starlette, python-multipart, pdfminer.six, Next.js 16.5) with
+  pip-audit and npm audit both clean; CI now also builds a fresh database
+  from the migrations. README screenshots use made-up demo data
 - Income page now shows an at-a-glance monthly status badge (Fully
   received / Partially received / Overdue / Pending / Nothing expected)
   next to the month selector, plus a "% received" progress bar in the

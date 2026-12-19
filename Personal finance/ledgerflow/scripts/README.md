@@ -2,10 +2,10 @@
 
 ## healthcheck.sh
 
-Watchdog for the local Docker stack's public front door (`http://localhost`,
+Watchdog for the local Docker stack's public front door (`https://localhost` by default, set `LEDGERFLOW_URL` to change it;
 served by Caddy). Runs on a schedule (see below), and on each run:
 
-1. Checks `http://localhost` for a `200`.
+1. Checks that URL for a `200`.
 2. If it's not up, runs `docker compose restart caddy` (the fix for the
    `resource deadlock avoided` Docker-Desktop-for-Mac mount glitch that
    originally took Caddy down — see `RECAP.md` for the story) and re-checks.

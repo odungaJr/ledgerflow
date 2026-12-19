@@ -78,6 +78,10 @@ function SecuritySection() {
       setError("New password must be at least 8 characters.");
       return;
     }
+    if (new TextEncoder().encode(newPassword).length > 72) {
+      setError("New password must be at most 72 bytes.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -97,7 +101,7 @@ function SecuritySection() {
     <section className="card">
       <h2 className="sectionTitle">Security</h2>
       <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: 0 }}>
-        Repeated failed login attempts temporarily lock the account, and sessions log out
+        Repeated failed login attempts from one device pause sign-in from that device for a few minutes, and sessions log out
         automatically after a period of inactivity.
       </p>
 
@@ -138,7 +142,7 @@ function SecuritySection() {
           />
         </div>
         {error && <div className="alert error">{error}</div>}
-        {success && <div className="alert info">Password changed.</div>}
+        {success && <div className="alert info">Password changed. Any other devices signed in to this account have been signed out.</div>}
         <button className="btn" type="submit" disabled={submitting}>
           {submitting ? "Saving…" : "Change password"}
         </button>

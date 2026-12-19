@@ -14,6 +14,7 @@ Endpoints:
 """
 import hashlib
 import logging
+import os
 import uuid
 from datetime import date
 from typing import Optional
@@ -25,12 +26,24 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Account, Category, ImportedStatement, Transaction, User
 from app.services.importer import import_csv, import_pdf
 from app.services.ai_engine import categorise_batch
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 logger = logging.getLogger(__name__)
+
+# Statement uploads are capped here and again at the proxy (Caddyfile).
+MAX_UPLOAD_BYTES = int(float(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024)
+
+
+def _read_upload(file: UploadFile) -> bytes:
+    """Read at most MAX_UPLOAD_BYTES; anything larger is refused with 413."""
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"File is too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
+    return contents
 
 
 # ── Pydantic schemas ───────────────────────────────────────────────────────────
@@ -176,7 +189,7 @@ def _run_ai_categorisation(raw_rows: list[dict], user_id: uuid.UUID, db: Session
 
 
 def _get_owned_account(account_id: str, user_id: uuid.UUID, db: Session) -> Account:
-    account = db.query(Account).filter(Account.id == uuid.UUID(account_id), Account.user_id == user_id).first()
+    account = db.query(Account).filter(Account.id == parse_id(account_id), Account.user_id == user_id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     return account
@@ -188,7 +201,7 @@ def _find_duplicate_statement(account_id: str, file_hash: str, db: Session) -> O
     case up front, before spending time parsing it again."""
     return (
         db.query(ImportedStatement)
-        .filter(ImportedStatement.account_id == uuid.UUID(account_id), ImportedStatement.file_hash == file_hash)
+        .filter(ImportedStatement.account_id == parse_id(account_id), ImportedStatement.file_hash == file_hash)
         .first()
     )
 
@@ -210,7 +223,7 @@ def _record_imported_statement(
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @router.post("/import/csv", summary="Import transactions from a CSV bank statement")
-async def import_csv_file(
+def import_csv_file(
     account_id: str = Form(...),
     file:       UploadFile = File(...),
     auto_categorise: bool = Form(True),
@@ -219,7 +232,7 @@ async def import_csv_file(
 ):
     _get_owned_account(account_id, user.id, db)
 
-    contents = await file.read()
+    contents = _read_upload(file)
     file_hash = hashlib.sha256(contents).hexdigest()
     if _find_duplicate_statement(account_id, file_hash, db):
         return {
@@ -246,7 +259,7 @@ async def import_csv_file(
 
 
 @router.post("/import/pdf", summary="Import transactions from a PDF bank statement")
-async def import_pdf_file(
+def import_pdf_file(
     account_id: str = Form(...),
     file:       UploadFile = File(...),
     auto_categorise: bool = Form(True),
@@ -255,7 +268,7 @@ async def import_pdf_file(
 ):
     _get_owned_account(account_id, user.id, db)
 
-    contents = await file.read()
+    contents = _read_upload(file)
     file_hash = hashlib.sha256(contents).hexdigest()
     if _find_duplicate_statement(account_id, file_hash, db):
         return {
@@ -263,7 +276,10 @@ async def import_pdf_file(
             "duplicate_statement": True,
         }
 
-    rows = import_pdf(contents, account_id)
+    try:
+        rows = import_pdf(contents, account_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     if not rows:
         raise HTTPException(status_code=422, detail="No transactions could be extracted from this PDF.")
 
@@ -313,7 +329,7 @@ def list_transactions(
 ):
     q = db.query(Transaction).filter(Transaction.user_id == user.id)
     if account_id:
-        q = q.filter(Transaction.account_id == uuid.UUID(account_id))
+        q = q.filter(Transaction.account_id == parse_id(account_id))
     if category:
         cat = db.query(Category).filter(Category.user_id == user.id, Category.name.ilike(f"%{category}%")).first()
         if cat:
@@ -355,7 +371,7 @@ def bulk_patch_transactions(
     if not cat:
         raise HTTPException(status_code=404, detail=f"Category '{body.category_name}' not found")
 
-    ids = [uuid.UUID(tid) for tid in body.transaction_ids]
+    ids = [parse_id(tid) for tid in body.transaction_ids]
     updated = (
         db.query(Transaction)
         .filter(Transaction.id.in_(ids), Transaction.user_id == user.id)
@@ -372,7 +388,7 @@ def patch_transaction(
     user:   User = Depends(get_current_user),
     db:     Session = Depends(get_db),
 ):
-    txn = db.query(Transaction).filter(Transaction.id == uuid.UUID(txn_id), Transaction.user_id == user.id).first()
+    txn = db.query(Transaction).filter(Transaction.id == parse_id(txn_id), Transaction.user_id == user.id).first()
     if not txn:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
@@ -406,7 +422,7 @@ def delete_all_transactions(user: User = Depends(get_current_user), db: Session 
 
 @router.delete("/{txn_id}", summary="Remove a transaction")
 def delete_transaction(txn_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    txn = db.query(Transaction).filter(Transaction.id == uuid.UUID(txn_id), Transaction.user_id == user.id).first()
+    txn = db.query(Transaction).filter(Transaction.id == parse_id(txn_id), Transaction.user_id == user.id).first()
     if not txn:
         raise HTTPException(status_code=404, detail="Transaction not found")
     db.delete(txn)

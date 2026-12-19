@@ -2,16 +2,18 @@ services:
   db:
     image: postgres:15
     restart: unless-stopped
+    # Credentials come from .env (see .env.example); compose refuses to start
+    # without POSTGRES_PASSWORD rather than fall back to a known default.
     environment:
-      POSTGRES_USER: ledger
-      POSTGRES_PASSWORD: ledger
-      POSTGRES_DB: ledgerflow
+      POSTGRES_USER: ${POSTGRES_USER:-ledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ledgerflow}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ledger -d ledgerflow"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,10 +23,15 @@ services:
       context: ./backend
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://ledger:ledger@db:5432/ledgerflow
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ledger}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ledgerflow}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-first_user}
+      REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-50}
     expose:
       - "8000"
     depends_on:
@@ -43,23 +50,30 @@ services:
       backend:
         condition: service_healthy
 
-  # Single public entry point for both frontend and backend. /api/* is
-  # routed to the backend (prefix stripped), everything else to the
-  # frontend — same-origin from the browser's point of view, so no CORS or
-  # duplicate-login issues. Auth itself is app-level (see backend/app/core/auth.py),
-  # not handled by Caddy.
+  # Single public entry point for both frontend and backend, over HTTPS (see
+  # Caddyfile). /api/* is routed to the backend (prefix stripped), everything
+  # else to the frontend: same-origin from the browser's point of view, so no
+  # CORS or duplicate-login issues. Auth itself is app-level (see
+  # backend/app/core/auth.py), not handled by Caddy.
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
-    env_file:
-      - .env
+      - "443:443"
+      - "443:443/udp"
+    # Only the site address; the rest of .env (database password, invite
+    # code) stays out of the proxy container.
+    environment:
+      LEDGERFLOW_SITE_ADDRESS: ${LEDGERFLOW_SITE_ADDRESS:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+      - caddy_config:/config
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/"]
+      # Caddy's admin endpoint (inside the container only), so the check
+      # doesn't depend on certificates or the HTTP->HTTPS redirect.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -73,3 +87,4 @@ services:
 volumes:
   pgdata:
   caddy_data:
+  caddy_config:

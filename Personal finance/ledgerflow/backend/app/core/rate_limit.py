@@ -10,8 +10,11 @@ counters.
 Client identification: prefers the leftmost `X-Forwarded-For` entry over
 `request.client.host`. Safe to trust here because the backend is never
 reachable directly — docker-compose.yml only `expose`s it, Caddy is the sole
-published entry point (port 80) and always sets this header on proxied
+published entry point (ports 80/443) and always sets this header on proxied
 requests, so an external caller can't reach the backend to forge it.
+Caddy 2.5+ also replaces any client-supplied X-Forwarded-For unless
+`trusted_proxies` is configured; the image is pinned in docker-compose.yml
+and the Caddyfile notes this, so keep the two in step.
 """
 import time
 from collections import defaultdict, deque
@@ -24,7 +27,7 @@ _buckets: dict[str, deque] = defaultdict(deque)
 _lock = Lock()
 
 
-def _client_ip(request: Request) -> str:
+def client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -37,7 +40,7 @@ def rate_limit(max_requests: int):
     buckets, keyed by path + IP)."""
 
     def _dependency(request: Request):
-        key = f"{request.url.path}:{_client_ip(request)}"
+        key = f"{request.url.path}:{client_ip(request)}"
         now = time.monotonic()
         with _lock:
             bucket = _buckets[key]

@@ -11,6 +11,8 @@ database dump alone can't be replayed as a live session.
 import hashlib
 import os
 import secrets
+import time
+from threading import Lock
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -23,15 +25,23 @@ from app.models.models import Session as SessionModel, User
 SESSION_COOKIE_NAME = "session_token"
 SESSION_TTL_DAYS = 30
 
-# The EC2 deployment is still plain HTTP (no domain/HTTPS yet — see
-# RECAP.md), so the `secure` cookie flag must stay off until that changes,
-# otherwise the browser would silently refuse to send the cookie at all.
-SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+# Secure by default: the stack is served over HTTPS by Caddy (see Caddyfile).
+# Browsers also accept Secure cookies on http://localhost, so local dev still
+# works. Only set SESSION_COOKIE_SECURE=false for an unusual plain-HTTP setup.
+SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "true").lower() != "false"
 
-# Login lockout: after this many consecutive failed attempts, the account is
-# locked for LOCKOUT_MINUTES. Both counters reset on a successful login.
+# Login lockout: after this many consecutive failed attempts from one client
+# IP against one username, that username+IP pair is locked for
+# LOCKOUT_MINUTES. Keying on the pair (not the username alone) means a
+# stranger guessing wrong on purpose can't lock the real user out from
+# another network.
 MAX_FAILED_LOGIN_ATTEMPTS = int(os.getenv("MAX_FAILED_LOGIN_ATTEMPTS", "5"))
 LOCKOUT_MINUTES = int(os.getenv("LOCKOUT_MINUTES", "15"))
+
+# bcrypt only reads the first 72 bytes of a password (bcrypt 5 raises on
+# longer input), so longer passwords are rejected up front, not truncated.
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_BYTES = 72
 
 # Idle session timeout — independent of SESSION_TTL_DAYS (the absolute
 # cap). A session whose last authenticated request was more than this many
@@ -72,24 +82,73 @@ def create_session(db: DBSession, user: User) -> str:
     return token
 
 
-def is_locked_out(user: User) -> bool:
-    if user.locked_until is None:
+# ── Failed-login tracking (in memory, per username + client IP) ───────────────
+# Same single-process assumption as app.core.rate_limit: one backend
+# container. Moving to several replicas needs a shared store.
+_failed_logins: dict[tuple[str, str], tuple[int, float]] = {}
+_failed_lock = Lock()
+
+
+def _lock_key(username: str, ip: str) -> tuple[str, str]:
+    return (username.strip().lower(), ip)
+
+
+def is_locked_out(username: str, ip: str) -> bool:
+    with _failed_lock:
+        count, locked_until = _failed_logins.get(_lock_key(username, ip), (0, 0.0))
+        return locked_until > time.monotonic()
+
+
+def register_failed_login(username: str, ip: str) -> None:
+    """Count a failed attempt (known or unknown username alike, so the
+    response never depends on whether the account exists)."""
+    with _failed_lock:
+        key = _lock_key(username, ip)
+        count, locked_until = _failed_logins.get(key, (0, 0.0))
+        if locked_until and locked_until <= time.monotonic():
+            count = 0   # previous lock has expired — start a fresh count
+        count += 1
+        locked_until = time.monotonic() + LOCKOUT_MINUTES * 60 if count >= MAX_FAILED_LOGIN_ATTEMPTS else 0.0
+        _failed_logins[key] = (count, locked_until)
+
+
+def register_successful_login(username: str, ip: str) -> None:
+    with _failed_lock:
+        _failed_logins.pop(_lock_key(username, ip), None)
+
+
+def reset_failed_logins() -> None:
+    """Test-only helper, mirroring rate_limit.reset_rate_limits."""
+    with _failed_lock:
+        _failed_logins.clear()
+
+
+def validate_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=422, detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+    if len(password.encode()) > MAX_PASSWORD_BYTES:
+        raise HTTPException(status_code=422, detail=f"Password must be at most {MAX_PASSWORD_BYTES} bytes")
+
+
+# Verifying against this when the username doesn't exist keeps the response
+# time the same as for a real account, so timing doesn't reveal usernames.
+_DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt()).decode()
+
+
+def check_credentials(user: User | None, password: str) -> bool:
+    # No stored password can be longer than 72 bytes, so an overlong one is
+    # simply wrong; bcrypt 5 would raise on it rather than compare.
+    if user is None or len(password.encode()) > MAX_PASSWORD_BYTES:
+        verify_password("not-a-real-password", _DUMMY_HASH)
         return False
-    return _as_aware_utc(user.locked_until) > datetime.now(timezone.utc)
+    return verify_password(password, user.password_hash)
 
 
-def register_failed_login(db: DBSession, user: User) -> None:
-    """Increment the failed-attempt counter and lock the account once the
-    threshold is hit. Called on every wrong-password login attempt."""
-    user.failed_login_attempts += 1
-    if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
-        user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_MINUTES)
-    db.commit()
-
-
-def register_successful_login(db: DBSession, user: User) -> None:
-    user.failed_login_attempts = 0
-    user.locked_until = None
+def revoke_other_sessions(db: DBSession, user: User, keep_token: str | None) -> None:
+    q = db.query(SessionModel).filter(SessionModel.user_id == user.id)
+    if keep_token:
+        q = q.filter(SessionModel.token_hash != hash_token(keep_token))
+    q.delete(synchronize_session=False)
     db.commit()
 
 

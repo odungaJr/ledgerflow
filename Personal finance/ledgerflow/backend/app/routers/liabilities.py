@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Liability, LiabilityType, LiabilityValue, User
 from app.services.liability_engine import get_liabilities_summary
 
@@ -70,7 +71,7 @@ def _serialise(liability: Liability) -> dict:
 
 def _get_owned_liability(liability_id: str, user_id: uuid.UUID, db: Session) -> Liability:
     liability = db.query(Liability).filter(
-        Liability.id == uuid.UUID(liability_id), Liability.user_id == user_id,
+        Liability.id == parse_id(liability_id), Liability.user_id == user_id,
     ).first()
     if not liability:
         raise HTTPException(status_code=404, detail="Liability not found")

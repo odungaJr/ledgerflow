@@ -2,13 +2,17 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, getAuthStatus, login, register } from "@/lib/api";
+import { ApiError, getAuthStatus, login, register, type RegistrationPolicy } from "@/lib/api";
 import LogoMark from "@/components/LogoMark";
 
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register" | "loading">("loading");
   const [wasEmpty, setWasEmpty] = useState(false);
+  // Sign-up policy from the backend: closed hides the "Create an account"
+  // link, invite adds an invite-code field.
+  const [policy, setPolicy] = useState<RegistrationPolicy>("closed");
+  const [inviteCode, setInviteCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -19,6 +23,7 @@ export default function LoginPage() {
       .then((res) => {
         setMode(res.initialized ? "login" : "register");
         setWasEmpty(!res.initialized);
+        setPolicy(res.registration ?? "closed");
       })
       .catch(() => setMode("login"));
   }, []);
@@ -29,7 +34,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       if (mode === "register") {
-        await register(username, password);
+        await register(username, password, policy === "invite" ? inviteCode : undefined);
       } else {
         await login(username, password);
       }
@@ -81,16 +86,29 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === "register" ? "new-password" : "current-password"}
                   minLength={mode === "register" ? 8 : undefined}
+                  maxLength={mode === "register" ? 72 : undefined}
                   required
                 />
               </div>
+              {mode === "register" && policy === "invite" && (
+                <div className="formRow">
+                  <label htmlFor="login-invite">Invite code</label>
+                  <input
+                    id="login-invite"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    autoComplete="off"
+                    required
+                  />
+                </div>
+              )}
               {error && <div className="alert error">{error}</div>}
               <button className="btn" type="submit" disabled={submitting} style={{ width: "100%" }}>
                 {submitting ? "Please wait…" : mode === "register" ? "Create account" : "Log in"}
               </button>
             </form>
           )}
-          {mode !== "loading" && (
+          {mode !== "loading" && (mode === "register" || policy !== "closed") && (
             <p style={{ textAlign: "center", fontSize: "0.85rem", marginTop: "1rem" }}>
               {mode === "register" ? (
                 <>

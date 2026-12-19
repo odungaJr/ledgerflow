@@ -26,6 +26,7 @@ Usage:
 import csv
 import hashlib
 import io
+import os
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -280,6 +281,11 @@ def _parse_pdf_words(page, account_id: str) -> list[RawTransaction]:
     return rows
 
 
+# Bank statements run to a few pages; a cap stops a crafted PDF with
+# thousands of pages from tying up a worker.
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "50"))
+
+
 def import_pdf(file_bytes: bytes, account_id: str) -> list[RawTransaction]:
     """
     Extract transactions from a PDF bank statement using pdfplumber.
@@ -296,6 +302,8 @@ def import_pdf(file_bytes: bytes, account_id: str) -> list[RawTransaction]:
         return rows
 
     with pdf_context as pdf:
+        if len(pdf.pages) > MAX_PDF_PAGES:
+            raise ValueError(f"PDF has {len(pdf.pages)} pages; the limit is {MAX_PDF_PAGES}.")
         for page in pdf.pages:
             # First attempt: use pdfplumber's table extraction (works on structured PDFs).
             # A single malformed table/page shouldn't fail the whole import.

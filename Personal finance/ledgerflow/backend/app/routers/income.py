@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.ids import parse_id
 from app.models.models import Category, IncomeEntry, RecurrencePeriod, User
 from app.services.income_engine import (
     entry_status,
@@ -135,7 +136,7 @@ def income_summary_all_time(user: User = Depends(get_current_user), db: Session 
 def patch_income_entry(
     entry_id: str, body: IncomePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
-    entry = db.query(IncomeEntry).filter(IncomeEntry.id == uuid.UUID(entry_id), IncomeEntry.user_id == user.id).first()
+    entry = db.query(IncomeEntry).filter(IncomeEntry.id == parse_id(entry_id), IncomeEntry.user_id == user.id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Income entry not found")
 
@@ -157,7 +158,7 @@ def patch_income_entry(
 
 @router.delete("/{entry_id}", summary="Delete a single income entry")
 def delete_income_entry(entry_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    entry = db.query(IncomeEntry).filter(IncomeEntry.id == uuid.UUID(entry_id), IncomeEntry.user_id == user.id).first()
+    entry = db.query(IncomeEntry).filter(IncomeEntry.id == parse_id(entry_id), IncomeEntry.user_id == user.id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Income entry not found")
 
