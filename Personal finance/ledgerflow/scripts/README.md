@@ -48,8 +48,12 @@ mkdir -p ~/Library/Application\ Support/ledgerflow-healthcheck
 cp scripts/healthcheck.sh ~/Library/Application\ Support/ledgerflow-healthcheck/healthcheck.sh
 chmod +x ~/Library/Application\ Support/ledgerflow-healthcheck/healthcheck.sh
 
-cp scripts/com.moxplosion.ledgerflow.healthcheck.plist.template \
-   ~/Library/LaunchAgents/com.moxplosion.ledgerflow.healthcheck.plist
+# Run from the folder that holds docker-compose.yml. launchd doesn't expand
+# ~ or $HOME, so the template's __HOME__ and __LEDGERFLOW_DIR__ placeholders
+# are filled in with your own paths here.
+sed -e "s|__HOME__|$HOME|g" -e "s|__LEDGERFLOW_DIR__|$PWD|g" \
+   scripts/com.moxplosion.ledgerflow.healthcheck.plist.template \
+   > ~/Library/LaunchAgents/com.moxplosion.ledgerflow.healthcheck.plist
 launchctl load ~/Library/LaunchAgents/com.moxplosion.ledgerflow.healthcheck.plist
 ```
 

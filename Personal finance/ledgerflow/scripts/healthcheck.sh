@@ -11,7 +11,9 @@
 
 set -u
 
-PROJECT_DIR="/Users/mosesodunga/Documents/20_Projects/25_Personal_Fintech/Personal finance/ledgerflow"
+# Folder holding docker-compose.yml. Set by the LaunchAgent (see the plist
+# template's EnvironmentVariables) so no personal path lives in the repo.
+PROJECT_DIR="${LEDGERFLOW_DIR:?set LEDGERFLOW_DIR to the folder that holds docker-compose.yml}"
 STATE_FILE="/tmp/ledgerflow_healthcheck_state"
 LOG_FILE="/tmp/ledgerflow_healthcheck.log"
 # Front door to check. On localhost Caddy's certificate comes from its own

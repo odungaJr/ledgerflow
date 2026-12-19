@@ -7,8 +7,13 @@
     <key>ProgramArguments</key>
     <array>
         <string>/bin/zsh</string>
-        <string>/Users/mosesodunga/Library/Application Support/ledgerflow-healthcheck/healthcheck.sh</string>
+        <string>__HOME__/Library/Application Support/ledgerflow-healthcheck/healthcheck.sh</string>
     </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>LEDGERFLOW_DIR</key>
+        <string>__LEDGERFLOW_DIR__</string>
+    </dict>
     <key>StartInterval</key>
     <integer>120</integer>
     <key>RunAtLoad</key>
